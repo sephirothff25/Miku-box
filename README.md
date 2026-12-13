@@ -1,14 +1,15 @@
 Compagnon vocal sur mobile basé sur le personnage Hatsune Miku
 
-Prévu pour fonctionner sur mobile android dans une holobox DIY (Non testé sur IOS, fichiers pour fabriquer la holobox dispo prochainement)
+Prévu pour fonctionner sur mobile android dans une holobox DIY (Non testé sur IOS, fichiers pour fabriquer la holobox en impression 3D dispo prochainement)
 UNIQUEMENT EN FRANCAIS pour le moment
+
+Installation ==> https://github.com/sephirothff25/gatebox-alpha/wiki/Installation
 
 Principales fonctions supportées
 - Recherches wikipedia
 - Lance de la musique sur youtube ou des services gratuits
 - Météo
-- ...
-
+- Contrôle domotique (phillips hue, PS5, tv Samsung, logiciels PC)
 
 1. Musique, YouTube & Radio
 
@@ -65,6 +66,9 @@ Fait coucou et se présente comme Hatsune Miku.
 - Politesse	"Merci", "Oui", "D'accord"	
 Hoche la tête (nod) et répond "Avec grand plaisir !".
 - Autre phrase	N'importe quelle autre phrase	Hoche la tête et répond par l'une de ses 3 phrases de discussion génériques.
+
+6. Contrôle domotique
+- 
 
 6. Cycle jour/nuit
 
