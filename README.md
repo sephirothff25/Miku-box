@@ -4,6 +4,7 @@ Prévu pour fonctionner sur mobile android dans une holobox DIY (Non testé sur 
 UNIQUEMENT EN FRANCAIS pour le moment
 
 Installation ==> https://github.com/sephirothff25/gatebox-alpha/wiki/Installation
+
 Testez la miku-box ==> https://sephirothff25.github.io/Miku-box/ (fonctions restreintes)
 
 Principales fonctions supportées
