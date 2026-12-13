@@ -12,6 +12,18 @@ Principales fonctions supportées
 - Lance de la musique sur youtube ou des services gratuits
 - Météo
 - Contrôle domotique (phillips hue, PS5, tv Samsung, logiciels PC)
+- ...
+
+La miku-box est prévue pour fonctionner dans une box holographique, l'image est donc à l'envers, si vous souhaitez l'utiliser sur un écran standard, modifiez le fichier style.css, dans #stage remplacez "transform: scaleY(-1);" par "transform: none;"
+
+...
+#stage {
+  position: fixed; inset: 0;
+  transform: scaleY(-1); /* Modifier cette ligne selon vos besoin */
+  transform-origin: center;
+}
+...
+
 
 Contrôle à la voix:
 
