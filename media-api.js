@@ -1,73 +1,82 @@
-const stage = document.getElementById('stage');
-const voiceSelect = document.getElementById('voiceSelect');
-const sayInput = document.getElementById('sayInput');
-const btnAuto = document.getElementById('btnAuto');
-const btnYtKey = document.getElementById('btnYtKey');
-const btnNight = document.getElementById('btnNight');
-const holoClockTime = document.getElementById('holoClockTime');
-const holoClockDate = document.getElementById('holoClockDate');
+window.stage = window.stage || document.getElementById('stage');
+window.statusEl = window.statusEl || document.getElementById('status');
+window.sayInput = window.sayInput || document.getElementById('sayInput');
+window.btnAuto = window.btnAuto || document.getElementById('btnAuto');
+window.btnNight = window.btnNight || document.getElementById('btnNight');
+window.holoClockTime = window.holoClockTime || document.getElementById('holoClockTime');
+window.holoClockDate = window.holoClockDate || document.getElementById('holoClockDate');
 
-const mediaBar = document.getElementById('mediaBar');
-const ytBox = document.getElementById('ytBox');
-const mediaLabel = document.getElementById('mediaLabel');
-const btnMediaPause = document.getElementById('btnMediaPause');
-const btnMediaNext = document.getElementById('btnMediaNext');
-const btnMediaStop = document.getElementById('btnMediaStop');
-const audioPlayer = document.getElementById('audioPlayer');
+window.mediaBar = window.mediaBar || document.getElementById('mediaBar');
+window.ytBox = window.ytBox || document.getElementById('ytBox');
+window.mediaLabel = window.mediaLabel || document.getElementById('mediaLabel');
+window.btnMediaPause = window.btnMediaPause || document.getElementById('btnMediaPause');
+window.btnMediaNext = window.btnMediaNext || document.getElementById('btnMediaNext');
+window.btnMediaStop = window.btnMediaStop || document.getElementById('btnMediaStop');
+window.audioPlayer = window.audioPlayer || document.getElementById('audioPlayer');
 
-let ytApiKey = localStorage.getItem('miku_yt_api_key') || '';
-if (ytApiKey) btnYtKey.classList.add('active');
+window.isSpeaking = false;
+window.isListening = false;
+window.isMusicPlaying = false;
+window.userPausedMedia = false;
+window.activeMediaType = '';
+window.isDucked = false;
+window.duckRestoreTimer = null;
+window.autoStandby = true;
+window.recognition = null;
+window.restartTimer = null;
+window.interimCommitTimer = null;
+window.lastTranscriptCaptured = '';
+window.availableVoices = new Array();
+window.selectedFrenchVoice = null;
+window.awakeUntil = 0;
 
-btnYtKey.addEventListener('click', () => {
-  const val = prompt('Collez votre cle API YouTube Data v3 (optionnel, vide pour effacer) :', ytApiKey);
-  if (val !== null) {
-    ytApiKey = val.trim();
-    localStorage.setItem('miku_yt_api_key', ytApiKey);
-    btnYtKey.classList.toggle('active', Boolean(ytApiKey));
-    statusEl.textContent = ytApiKey ? 'Cle API YouTube enregistree' : 'Cle API YouTube effacee';
-  }
-});
+window.isNightMode = false;
+window.nightPreference = localStorage.getItem('miku_night_mode') || 'auto';
 
-let isSpeaking = false;
-let isListening = false;
-let isMusicPlaying = false;
-let userPausedMedia = false;
-let activeMediaType = '';
-let isDucked = false;
-let duckRestoreTimer = null;
-let autoStandby = true;
-let recognition = null;
-let restartTimer = null;
-let interimCommitTimer = null;
-let lastTranscriptCaptured = '';
-let availableVoices = [];
-let awakeUntil = 0;
+window.currentAnim = null;
+window.animStartTime = 0;
+window.animDuration = 0;
+window.nextIdleAnimTime = 6.0;
+window.lastIdlePick = '';
 
-let isNightMode = false;
-let nightPreference = localStorage.getItem('miku_night_mode') || 'auto';
-
-let currentAnim = null;
-let animStartTime = 0;
-let animDuration = 0;
-let nextIdleAnimTime = 6.0;
-let lastIdlePick = '';
-
-function triggerAnimation(name, durationSec = 2.4) {
-  currentAnim = name;
-  animStartTime = performance.now() / 1000;
-  animDuration = durationSec;
-}
+window.triggerAnimation = function(name, durationSec = 2.4) {
+  window.currentAnim = name;
+  window.animStartTime = performance.now() / 1000;
+  window.animDuration = durationSec;
+};
 
 // =========================================================
 // HORLOGE HOLOGRAPHIQUE & MODE NUIT (23H - 07H / MANUEL)
 // =========================================================
+window.lastHueNightSynced = null;
+
+window.lastHueNightSynced = null;
+
+function syncHueWithNightMode(isNight) {
+  if (window.lastHueNightSynced === isNight) return;
+  window.lastHueNightSynced = isNight;
+
+  const payload = isNight
+    ? { target: 'all', on: true, bri: 50, ct: 440 }   // Mode Nuit : blanc chaud doux (20%)
+    : { target: 'all', on: true, bri: 204, ct: 300 }; // Mode Jour : blanc neutre (80%)
+
+  fetch('/api/hue', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }).catch(() => {});
+}
+
 function applyNightState(active, updateLabel) {
-  isNightMode = active;
-  document.body.classList.toggle('night-mode', active);
+  const stateChanged = (window.isNightMode !== active);
+  window.isNightMode = active;
+  if (document.body) {
+    document.body.classList.toggle('night-mode', active);
+  }
   if (btnNight) {
     btnNight.classList.toggle('night-active', active);
     if (updateLabel !== false) {
-      if (nightPreference === 'auto') {
+      if (window.nightPreference === 'auto') {
         btnNight.textContent = active ? 'Nuit: Auto (ON)' : 'Nuit: Auto';
       } else {
         btnNight.textContent = active ? 'Nuit: ON' : 'Nuit: OFF';
@@ -76,6 +85,9 @@ function applyNightState(active, updateLabel) {
   }
   if (typeof window.updateSceneLighting === 'function') {
     window.updateSceneLighting(active);
+  }
+  if (stateChanged || window.lastHueNightSynced === null) {
+    syncHueWithNightMode(active);
   }
 }
 
@@ -89,7 +101,7 @@ function updateHoloClock() {
       weekday: 'long', day: 'numeric', month: 'long'
     });
   }
-  if (nightPreference === 'auto') {
+  if (window.nightPreference === 'auto') {
     const h = now.getHours();
     applyNightState(h >= 23 || h < 7, true);
   }
@@ -97,13 +109,13 @@ function updateHoloClock() {
 
 if (btnNight) {
   btnNight.addEventListener('click', () => {
-    if (nightPreference === 'auto') nightPreference = 'on';
-    else if (nightPreference === 'on') nightPreference = 'off';
-    else nightPreference = 'auto';
+    if (window.nightPreference === 'auto') window.nightPreference = 'on';
+    else if (window.nightPreference === 'on') window.nightPreference = 'off';
+    else window.nightPreference = 'auto';
 
-    localStorage.setItem('miku_night_mode', nightPreference);
-    if (nightPreference === 'on') applyNightState(true, true);
-    else if (nightPreference === 'off') applyNightState(false, true);
+    localStorage.setItem('miku_night_mode', window.nightPreference);
+    if (window.nightPreference === 'on') applyNightState(true, true);
+    else if (window.nightPreference === 'off') applyNightState(false, true);
     else {
       const h = new Date().getHours();
       applyNightState(h >= 23 || h < 7, true);
@@ -113,8 +125,8 @@ if (btnNight) {
 
 updateHoloClock();
 setInterval(updateHoloClock, 1000);
-if (nightPreference === 'on') applyNightState(true, true);
-else if (nightPreference === 'off') applyNightState(false, true);
+if (window.nightPreference === 'on') applyNightState(true, true);
+else if (window.nightPreference === 'off') applyNightState(false, true);
 
 // =========================================================
 // GESTION DU VOLUME (ATTENUATION A 10% SUR MOT-CLE "MIKU")
@@ -122,107 +134,112 @@ else if (nightPreference === 'off') applyNightState(false, true);
 function setMediaVolumePercent(pct) {
   const clamped = Math.max(0, Math.min(100, pct));
   try {
-    audioPlayer.volume = clamped / 100;
+    if (audioPlayer) audioPlayer.volume = clamped / 100;
   } catch (e) {}
 
-  if (ytPlayer && typeof ytPlayer.setVolume === 'function') {
+  if (typeof ytPlayer !== 'undefined' && ytPlayer && typeof ytPlayer.setVolume === 'function') {
     try { ytPlayer.setVolume(clamped); } catch (e) {}
   }
 }
 
 function duckMediaVolume(durationMs = 10000) {
-  isDucked = true;
+  window.isDucked = true;
   setMediaVolumePercent(10);
-  if (duckRestoreTimer) clearTimeout(duckRestoreTimer);
-  duckRestoreTimer = setTimeout(() => {
-    if (!isSpeaking && Date.now() >= awakeUntil) {
+  if (window.duckRestoreTimer) clearTimeout(window.duckRestoreTimer);
+  window.duckRestoreTimer = setTimeout(() => {
+    if (!window.isSpeaking && Date.now() >= (window.awakeUntil || 0)) {
       restoreMediaVolume();
     }
   }, durationMs);
 }
 
 function restoreMediaVolume() {
-  isDucked = false;
-  if (duckRestoreTimer) {
-    clearTimeout(duckRestoreTimer);
-    duckRestoreTimer = null;
+  window.isDucked = false;
+  if (window.duckRestoreTimer) {
+    clearTimeout(window.duckRestoreTimer);
+    window.duckRestoreTimer = null;
   }
   setMediaVolumePercent(100);
 }
 
 // =========================================================
-// 1. SYNTHESE VOCALE AIGUE & CRISTALLINE
+// 1. SYNTHESE VOCALE RAPIDE DU NAVIGATEUR (GOOGLE FR AUTO)
 // =========================================================
-function loadVoices() {
-  if (!('speechSynthesis' in window)) return;
-  const all = window.speechSynthesis.getVoices() || [];
-  const fr = all.filter(v => v.lang && v.lang.toLowerCase().includes('fr'));
-  availableVoices = fr.length ? fr : all;
+function pickBestFrenchVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const all = window.speechSynthesis.getVoices() || new Array();
+  if (!all.length) return null;
 
-  const prev = voiceSelect.value;
-  voiceSelect.innerHTML = '';
-  if (!availableVoices.length) {
-    const opt = document.createElement('option');
-    opt.value = '-1';
-    opt.textContent = 'Voix Miku';
-    voiceSelect.appendChild(opt);
-    return;
+  const fr = all.filter(v => v.lang && v.lang.toLowerCase().startsWith('fr'));
+  window.availableVoices = fr.length ? fr : all;
+  const pool = window.availableVoices;
+
+  let best = pool.find(v => v.name.toLowerCase().includes('google') && v.lang.toLowerCase().includes('fr'));
+  if (!best) {
+    best = pool.find(v => {
+      const n = v.name.toLowerCase();
+      return n.includes('natural') || n.includes('vivienne') || n.includes('denise') || n.includes('eloise');
+    });
   }
-  availableVoices.forEach((v, idx) => {
-    const opt = document.createElement('option');
-    opt.value = idx;
-    opt.textContent = v.name.replace('Google ', '').replace('fran\u00e7ais', 'FR');
-    voiceSelect.appendChild(opt);
-  });
-  if (prev && availableVoices[prev]) {
-    voiceSelect.value = prev;
-  } else {
-    const gIdx = availableVoices.findIndex(v => v.name.toLowerCase().includes('google'));
-    if (gIdx >= 0) voiceSelect.value = gIdx;
-  }
+  if (!best) best = pool.find(v => v.default) || pool.at(0);
+
+  window.selectedFrenchVoice = best;
+  return best;
 }
 
 if ('speechSynthesis' in window) {
-  loadVoices();
-  window.speechSynthesis.onvoiceschanged = loadVoices;
+  pickBestFrenchVoice();
+  window.speechSynthesis.onvoiceschanged = pickBestFrenchVoice;
 }
 
 function stopSpeechRecognition() {
-  if (restartTimer) {
-    clearTimeout(restartTimer);
-    restartTimer = null;
-  }
-  if (interimCommitTimer) {
-    clearTimeout(interimCommitTimer);
-    interimCommitTimer = null;
-  }
-  lastTranscriptCaptured = '';
-  if (recognition) {
-    try {
-      recognition.onend = null;
-      recognition.onerror = null;
-      recognition.abort();
-    } catch (e) {}
-    recognition = null;
-  }
-  isListening = false;
+  try {
+    if (window.restartTimer) {
+      clearTimeout(window.restartTimer);
+      window.restartTimer = null;
+    }
+    if (window.interimCommitTimer) {
+      clearTimeout(window.interimCommitTimer);
+      window.interimCommitTimer = null;
+    }
+    window.lastTranscriptCaptured = '';
+    if (window.recognition) {
+      try {
+        window.recognition.onstart = null;
+        window.recognition.onresult = null;
+        window.recognition.onend = null;
+        window.recognition.onerror = null;
+        if (typeof window.recognition.stop === 'function') {
+          window.recognition.stop();
+        }
+      } catch (e) {}
+      window.recognition = null;
+    }
+  } catch (err) {}
+  window.isListening = false;
 }
 
 function finishSpeaking(keepAwakeAfter) {
-  isSpeaking = false;
+  window.isSpeaking = false;
   if (!keepAwakeAfter) {
-    awakeUntil = 0;
+    window.awakeUntil = 0;
     restoreMediaVolume();
   } else {
     duckMediaVolume(10000);
   }
-  if (autoStandby && typeof startStandbyMic === 'function') {
+  // Sur Android/mobile : relancer automatiquement le flux audio que speechSynthesis a interrompu
+  if (window.isMusicPlaying && !window.userPausedMedia && window.activeMediaType === 'audio' && audioPlayer) {
+    if (audioPlayer.paused) {
+      audioPlayer.play().catch(() => {});
+    }
+  }
+  if (window.autoStandby && typeof startStandbyMic === 'function') {
     startStandbyMic();
   }
 }
 
 function splitSentencesSimple(text) {
-  const out = [];
+  const out = new Array();
   let cur = '';
   for (let i = 0; i < text.length; i++) {
     const ch = text.charAt(i);
@@ -233,12 +250,12 @@ function splitSentencesSimple(text) {
     }
   }
   if (cur.trim()) out.push(cur.trim());
-  return out.length ? out : [text];
+  return out.length ? out : new Array(text);
 }
 
 function speakFrench(text, keepAwakeAfter = false) {
-  statusEl.textContent = text;
-  isSpeaking = true;
+  if (statusEl) statusEl.textContent = text;
+  window.isSpeaking = true;
   setMediaVolumePercent(10);
   stopSpeechRecognition();
   const fallbackMs = Math.max(3000, text.length * 90);
@@ -246,15 +263,14 @@ function speakFrench(text, keepAwakeAfter = false) {
     finishSpeaking(keepAwakeAfter);
   }, fallbackMs);
   if (!('speechSynthesis' in window)) {
-    statusEl.textContent = 'Synthese vocale non supportee';
+    if (statusEl) statusEl.textContent = 'Synthese vocale non supportee';
     return;
   }
   try {
     window.speechSynthesis.cancel();
     if (window.speechSynthesis.paused) window.speechSynthesis.resume();
     const segments = splitSentencesSimple(text);
-    const idx = parseInt(voiceSelect.value, 10);
-    const chosenVoice = (idx >= 0 && availableVoices[idx]) ? availableVoices[idx] : null;
+    const chosenVoice = pickBestFrenchVoice() || window.selectedFrenchVoice || null;
     let currentIdx = 0;
     function speakNextSegment() {
       if (currentIdx >= segments.length) {
@@ -262,19 +278,19 @@ function speakFrench(text, keepAwakeAfter = false) {
         finishSpeaking(keepAwakeAfter);
         return;
       }
-      const clean = segments[currentIdx++];
+      const clean = segments.at(currentIdx++);
       if (!clean) { speakNextSegment(); return; }
       const u = new SpeechSynthesisUtterance(clean);
       u.lang = 'fr-FR';
-      u.rate = isNightMode ? 0.96 : 1.02;
-      u.pitch = isNightMode ? 1.24 : 1.38;
-      u.volume = isNightMode ? 0.60 : 1.0;
+      u.rate = window.isNightMode ? 0.96 : 1.02;
+      u.pitch = window.isNightMode ? 1.24 : 1.38;
+      u.volume = window.isNightMode ? 0.60 : 1.0;
       if (chosenVoice) u.voice = chosenVoice;
-      u.onstart = () => { isSpeaking = true; };
+      u.onstart = () => { window.isSpeaking = true; };
       u.onend = () => {
         const lastChar = clean.slice(-1);
         const isEndSentence = (lastChar === '.' || lastChar === '!' || lastChar === '?');
-        const pauseMs = isEndSentence ? 300 : 140;
+        const pauseMs = isEndSentence ? 220 : 100;
         if (currentIdx < segments.length) {
           setTimeout(speakNextSegment, pauseMs);
         } else {
@@ -301,17 +317,16 @@ function speakFrench(text, keepAwakeAfter = false) {
 function buildApiUrl(hostParts, path, paramsObj) {
   const host = hostParts.join('.');
   const base = ['https:/', host, path].join('/');
-  const usp = new URLSearchParams();
-  for (const k in paramsObj) {
-    if (Object.prototype.hasOwnProperty.call(paramsObj, k)) {
-      usp.set(k, String(paramsObj[k]));
-    }
-  }
-  return base + String.fromCharCode(63) + usp.toString();
+const usp = new URLSearchParams();
+for (const k in paramsObj) {
+if (Object.prototype.hasOwnProperty.call(paramsObj, k)) {
+usp.set(k, String(paramsObj[k]));
 }
-
+}
+return base + String.fromCharCode(63) + usp.toString();
+}
 function normalizePlain(str) {
-let s = str.toLowerCase();
+let s = String(str || '').toLowerCase();
 if (s.normalize) {
 s = s.normalize('NFD');
 }
@@ -325,11 +340,12 @@ out += (punct.indexOf(ch) !== -1) ? ' ' : ch;
 }
 return out.trim();
 }
+window.normalizePlain = normalizePlain;
 function removeStopWords(rawText, stopList) {
 const words = normalizePlain(rawText).split(' ');
-const kept = [];
+const kept = new Array();
 for (let i = 0; i < words.length; i++) {
-const w = words[i].trim();
+const w = words.at(i).trim();
 if (w && stopList.indexOf(w) === -1) {
 kept.push(w);
 }
@@ -361,7 +377,7 @@ xhr.send();
 // 3. LECTEUR YOUTUBE INTEGRE (200x200 MIN) + ANTI-PAUSE
 // =========================================================
 let ytPlayer = null;
-let ytPlaylistIds = [];
+let ytPlaylistIds = new Array();
 let ytPlaylistIdx = 0;
 let pendingYtAction = null;
 function loadYouTubeApi() {
@@ -391,28 +407,28 @@ fn();
 },
 onStateChange: function(ev) {
 if (ev.data === YT.PlayerState.PLAYING) {
-userPausedMedia = false;
-isMusicPlaying = true;
-btnMediaPause.textContent = 'Pause';
-setMediaVolumePercent(isDucked || isSpeaking ? 10 : 100);
+window.userPausedMedia = false;
+window.isMusicPlaying = true;
+if (btnMediaPause) btnMediaPause.textContent = 'Pause';
+setMediaVolumePercent(window.isDucked || window.isSpeaking ? 10 : 100);
 try {
 const vData = ytPlayer.getVideoData();
-if (vData && vData.title) {
+if (vData && vData.title && mediaLabel) {
 mediaLabel.textContent = vData.title;
 }
 } catch (e) {}
-if (autoStandby && !isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
+if (window.autoStandby && !window.isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
 } else if (ev.data === YT.PlayerState.PAUSED) {
-if (!userPausedMedia && activeMediaType === 'youtube') {
+if (!window.userPausedMedia && window.activeMediaType === 'youtube') {
 setTimeout(() => {
-if (!userPausedMedia && activeMediaType === 'youtube' && ytPlayer && typeof ytPlayer.playVideo === 'function') {
+if (!window.userPausedMedia && window.activeMediaType === 'youtube' && ytPlayer && typeof ytPlayer.playVideo === 'function') {
 try { ytPlayer.playVideo(); } catch (e) {}
 }
 }, 150);
 } else {
-isMusicPlaying = false;
-btnMediaPause.textContent = 'Lire';
-if (autoStandby && !isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
+window.isMusicPlaying = false;
+if (btnMediaPause) btnMediaPause.textContent = 'Lire';
+if (window.autoStandby && !window.isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
 }
 } else if (ev.data === YT.PlayerState.ENDED) {
 playNextYtInQueue();
@@ -420,12 +436,12 @@ playNextYtInQueue();
 },
 onError: function() {
 if (ytPlaylistIds.length > 1 && ytPlaylistIdx + 1 < ytPlaylistIds.length) {
-statusEl.textContent = 'Video restreinte, essai de la suivante (' + (ytPlaylistIdx + 2) + '/' + ytPlaylistIds.length + ')...';
+if (statusEl) statusEl.textContent = 'Video restreinte, essai de la suivante (' + (ytPlaylistIdx + 2) + '/' + ytPlaylistIds.length + ')...';
 playNextYtInQueue();
 } else {
-statusEl.textContent = 'Aucune video sans restriction disponible pour ce titre.';
-isMusicPlaying = false;
-if (autoStandby && !isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
+if (statusEl) statusEl.textContent = 'Aucune video sans restriction disponible pour ce titre.';
+window.isMusicPlaying = false;
+if (window.autoStandby && !window.isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
 }
 }
 }
@@ -434,15 +450,15 @@ if (autoStandby && !isSpeaking && typeof startStandbyMic === 'function') startSt
 function playNextYtInQueue() {
 if (ytPlaylistIdx + 1 < ytPlaylistIds.length) {
 ytPlaylistIdx++;
-userPausedMedia = false;
-const nextId = ytPlaylistIds[ytPlaylistIdx];
+window.userPausedMedia = false;
+const nextId = ytPlaylistIds.at(ytPlaylistIdx);
 if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
 ytPlayer.loadVideoById(nextId);
 }
 } else {
-isMusicPlaying = false;
-btnMediaPause.textContent = 'Lire';
-if (autoStandby && !isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
+window.isMusicPlaying = false;
+if (btnMediaPause) btnMediaPause.textContent = 'Lire';
+if (window.autoStandby && !window.isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
 }
 }
 function isValidYtId(s) {
@@ -458,36 +474,16 @@ const trimmed = text.trim();
 if (isValidYtId(trimmed)) return trimmed;
 const markers = ['v=', 'youtu.be/', 'embed/', 'shorts/'];
 for (let i = 0; i < markers.length; i++) {
-const idx = trimmed.indexOf(markers[i]);
+const idx = trimmed.indexOf(markers.at(i));
 if (idx !== -1) {
-const cand = trimmed.slice(idx + markers[i].length, idx + markers[i].length + 11);
+const cand = trimmed.slice(idx + markers.at(i).length, idx + markers.at(i).length + 11);
 if (isValidYtId(cand)) return cand;
 }
 }
 return null;
 }
 async function searchYouTubeEmbeddableIds(query) {
-const foundIds = [];
-if (ytApiKey) {
-try {
-const apiUrl = buildApiUrl(['www', 'googleapis', 'com'], 'youtube/v3/search', {
-part: 'snippet',
-q: query,
-type: 'video',
-videoEmbeddable: 'true',
-maxResults: 10,
-key: ytApiKey
-});
-const data = await getJsonXHR(apiUrl);
-if (data && Array.isArray(data.items)) {
-for (let i = 0; i < data.items.length; i++) {
-const id = data.items[i] && data.items[i].id && data.items[i].id.videoId;
-if (isValidYtId(id) && foundIds.indexOf(id) === -1) foundIds.push(id);
-}
-}
-if (foundIds.length) return foundIds;
-} catch (e) {}
-}
+const foundIds = new Array();
 const pipedHosts = [
 ['pipedapi', 'kavin', 'rocks'],
 ['pipedapi', 'adminforge', 'de'],
@@ -496,14 +492,14 @@ const pipedHosts = [
 ];
 for (let h = 0; h < pipedHosts.length; h++) {
 try {
-const url = buildApiUrl(pipedHosts[h], 'search', {
+const url = buildApiUrl(pipedHosts.at(h), 'search', {
 q: query,
 filter: 'videos'
 });
 const res = await getJsonXHR(url);
-const items = (res && Array.isArray(res.items)) ? res.items : [];
+const items = (res && Array.isArray(res.items)) ? res.items : new Array();
 for (let i = 0; i < items.length; i++) {
-const itemUrl = items[i] && items[i].url ? items[i].url : '';
+const itemUrl = items.at(i) && items.at(i).url ? items.at(i).url : '';
 const id = extractYouTubeId(itemUrl);
 if (isValidYtId(id) && foundIds.indexOf(id) === -1) {
 foundIds.push(id);
@@ -520,14 +516,14 @@ const invHosts = [
 ];
 for (let h = 0; h < invHosts.length; h++) {
 try {
-const url = buildApiUrl(invHosts[h], 'api/v1/search', {
+const url = buildApiUrl(invHosts.at(h), 'api/v1/search', {
 q: query,
 type: 'video'
 });
 const items = await getJsonXHR(url);
 if (Array.isArray(items)) {
 for (let i = 0; i < items.length; i++) {
-const id = items[i] && items[i].videoId;
+const id = items.at(i) && items.at(i).videoId;
 if (isValidYtId(id) && foundIds.indexOf(id) === -1) {
 foundIds.push(id);
 if (foundIds.length >= 10) break;
@@ -540,179 +536,204 @@ if (foundIds.length) return foundIds;
 return foundIds;
 }
 function stopAllMedia() {
-userPausedMedia = true;
+window.userPausedMedia = true;
 try {
+if (audioPlayer) {
 audioPlayer.pause();
 audioPlayer.removeAttribute('src');
 audioPlayer.load();
+}
 } catch (e) {}
 if (ytPlayer && typeof ytPlayer.stopVideo === 'function') {
 try { ytPlayer.stopVideo(); } catch (e) {}
 }
-ytPlaylistIds = [];
+ytPlaylistIds = new Array();
 ytPlaylistIdx = 0;
-ytBox.classList.remove('show');
-btnMediaNext.style.display = 'none';
-activeMediaType = '';
-isMusicPlaying = false;
-mediaBar.classList.remove('show');
-if (autoStandby && !isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
+if (ytBox) ytBox.classList.remove('show');
+if (btnMediaNext) btnMediaNext.style.display = 'none';
+window.activeMediaType = '';
+window.isMusicPlaying = false;
+if (mediaBar) mediaBar.classList.remove('show');
+if (window.autoStandby && !window.isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
 }
 function pauseAllMedia() {
-userPausedMedia = true;
-if (activeMediaType === 'audio') {
+window.userPausedMedia = true;
+if (window.activeMediaType === 'audio' && audioPlayer) {
 audioPlayer.pause();
-} else if (activeMediaType === 'youtube' && ytPlayer && typeof ytPlayer.pauseVideo === 'function') {
+} else if (window.activeMediaType === 'youtube' && ytPlayer && typeof ytPlayer.pauseVideo === 'function') {
 try { ytPlayer.pauseVideo(); } catch (e) {}
 }
-isMusicPlaying = false;
-btnMediaPause.textContent = 'Lire';
-if (autoStandby && !isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
+window.isMusicPlaying = false;
+if (btnMediaPause) btnMediaPause.textContent = 'Lire';
+if (window.autoStandby && !window.isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
 }
 function resumeAllMedia() {
-userPausedMedia = false;
-if (activeMediaType === 'audio') {
+window.userPausedMedia = false;
+if (window.activeMediaType === 'audio' && audioPlayer) {
 audioPlayer.play().catch(() => {});
-} else if (activeMediaType === 'youtube' && ytPlayer && typeof ytPlayer.playVideo === 'function') {
+} else if (window.activeMediaType === 'youtube' && ytPlayer && typeof ytPlayer.playVideo === 'function') {
 try { ytPlayer.playVideo(); } catch (e) {}
 }
-isMusicPlaying = true;
-btnMediaPause.textContent = 'Pause';
+window.isMusicPlaying = true;
+if (btnMediaPause) btnMediaPause.textContent = 'Pause';
 }
+if (btnMediaPause) {
 btnMediaPause.addEventListener('click', () => {
-if (isMusicPlaying) {
+if (window.isMusicPlaying) {
 pauseAllMedia();
-statusEl.textContent = 'Musique en pause';
+if (statusEl) statusEl.textContent = 'Musique en pause';
 } else {
 resumeAllMedia();
-statusEl.textContent = 'Lecture en cours';
+if (statusEl) statusEl.textContent = 'Lecture en cours';
 }
 });
+}
+if (btnMediaNext) {
 btnMediaNext.addEventListener('click', () => {
-if (activeMediaType === 'youtube') {
+if (window.activeMediaType === 'youtube') {
 playNextYtInQueue();
 }
 });
+}
+if (btnMediaStop) {
 btnMediaStop.addEventListener('click', () => {
 stopAllMedia();
-statusEl.textContent = 'Lecture arretee';
+if (statusEl) statusEl.textContent = 'Lecture arretee';
 });
+}
+if (audioPlayer) {
 audioPlayer.addEventListener('ended', () => {
-isMusicPlaying = false;
-btnMediaPause.textContent = 'Lire';
+window.isMusicPlaying = false;
+if (btnMediaPause) btnMediaPause.textContent = 'Lire';
 });
+}
 function playYouTubeQueue(videoIds, labelText) {
-stopAllMedia();
-userPausedMedia = false;
-ytPlaylistIds = videoIds.slice();
-ytPlaylistIdx = 0;
-activeMediaType = 'youtube';
-mediaBar.classList.add('show');
-ytBox.classList.add('show');
-btnMediaNext.style.display = ytPlaylistIds.length > 1 ? '' : 'none';
-mediaLabel.textContent = labelText || 'YouTube';
-btnMediaPause.textContent = 'Pause';
-isMusicPlaying = true;
-const runLoad = () => {
-userPausedMedia = false;
-ytPlayer.loadVideoById(ytPlaylistIds[0]);
-setMediaVolumePercent(isDucked || isSpeaking ? 10 : 100);
-if (autoStandby && !isSpeaking && typeof startStandbyMic === 'function') startStandbyMic();
-};
-if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
-runLoad();
-} else {
-pendingYtAction = runLoad;
-loadYouTubeApi();
+  stopAllMedia();
+  window.userPausedMedia = false;
+  ytPlaylistIds = videoIds.slice();
+  ytPlaylistIdx = 0;
+
+  if (audioPlayer) {
+    const vid = ytPlaylistIds.at(0);
+    audioPlayer.src = '/api/yt-audio?id=' + encodeURIComponent(vid);
+    audioPlayer.volume = (window.isDucked || window.isSpeaking) ? 0.10 : 1.0;
+    audioPlayer.play().then(() => {
+      window.activeMediaType = 'audio';
+      if (mediaBar) mediaBar.classList.add('show');
+      if (ytBox) ytBox.classList.remove('show');
+      if (btnMediaNext) btnMediaNext.style.display = 'none';
+      if (mediaLabel) mediaLabel.textContent = labelText || 'YouTube Audio';
+      if (btnMediaPause) btnMediaPause.textContent = 'Pause';
+      window.isMusicPlaying = true;
+    }).catch(() => {
+      // Repli sur l'iframe YouTube si yt-dlp n'est pas disponible
+      window.activeMediaType = 'youtube';
+      if (mediaBar) mediaBar.classList.add('show');
+      if (ytBox) ytBox.classList.add('show');
+      if (btnMediaNext) btnMediaNext.style.display = ytPlaylistIds.length > 1 ? '' : 'none';
+      if (mediaLabel) mediaLabel.textContent = labelText || 'YouTube';
+      if (btnMediaPause) btnMediaPause.textContent = 'Pause';
+      window.isMusicPlaying = true;
+      const runLoad = () => {
+        window.userPausedMedia = false;
+        ytPlayer.loadVideoById(ytPlaylistIds.at(0));
+        setMediaVolumePercent(window.isDucked || window.isSpeaking ? 10 : 100);
+      };
+      if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') runLoad();
+      else { pendingYtAction = runLoad; loadYouTubeApi(); }
+    });
+  }
 }
-}
+
 async function searchAndPlayAudius(query) {
-const hosts = [
-['discoveryprovider', 'audius', 'co'],
-['discoveryprovider2', 'audius', 'co'],
-['discoveryprovider3', 'audius', 'co']
-];
-for (let i = 0; i < hosts.length; i++) {
-try {
-const searchUrl = buildApiUrl(hosts[i], 'v1/tracks/search', {
-query: query,
-app_name: 'CapsuleHolographiqueMiku'
-});
-const res = await getJsonXHR(searchUrl);
-const tracks = (res && Array.isArray(res.data)) ? res.data : [];
-for (let j = 0; j < tracks.length; j++) {
-const tr = tracks[j];
-if (tr && tr.id && tr.is_streamable !== false) {
-const streamUrl = buildApiUrl(hosts[i], 'v1/tracks/' + tr.id + '/stream', {
-app_name: 'CapsuleHolographiqueMiku'
-});
-const artist = (tr.user && tr.user.name) ? tr.user.name : '';
-const label = artist ? (tr.title + ' - ' + artist) : tr.title;
-stopAllMedia();
-userPausedMedia = false;
-audioPlayer.src = streamUrl;
-audioPlayer.volume = (isDucked || isSpeaking) ? 0.10 : 1.0;
-await audioPlayer.play();
-activeMediaType = 'audio';
-mediaBar.classList.add('show');
-btnMediaNext.style.display = 'none';
-mediaLabel.textContent = label;
-btnMediaPause.textContent = 'Pause';
-isMusicPlaying = true;
-return label;
+  const hosts = [
+    ['discoveryprovider', 'audius', 'co'],
+    ['discoveryprovider2', 'audius', 'co'],
+    ['discoveryprovider3', 'audius', 'co']
+  ];
+  for (let i = 0; i < hosts.length; i++) {
+    try {
+      const searchUrl = buildApiUrl(hosts.at(i), 'v1/tracks/search', {
+        query: query,
+        app_name: 'CapsuleHolographiqueMiku'
+      });
+      const res = await getJsonXHR(searchUrl);
+      const tracks = (res && Array.isArray(res.data)) ? res.data : new Array();
+      for (let j = 0; j < tracks.length; j++) {
+        const tr = tracks.at(j);
+        if (tr && tr.id && tr.is_streamable !== false && audioPlayer) {
+          const rawStream = buildApiUrl(hosts.at(i), 'v1/tracks/' + tr.id + '/stream', {
+            app_name: 'CapsuleHolographiqueMiku'
+          });
+          const artist = (tr.user && tr.user.name) ? tr.user.name : '';
+          const label = artist ? (tr.title + ' - ' + artist) : tr.title;
+          stopAllMedia();
+          window.userPausedMedia = false;
+          audioPlayer.src = '/api/audio-proxy?url=' + encodeURIComponent(rawStream);
+          audioPlayer.volume = (window.isDucked || window.isSpeaking) ? 0.10 : 1.0;
+          await audioPlayer.play();
+          window.activeMediaType = 'audio';
+          if (mediaBar) mediaBar.classList.add('show');
+          if (btnMediaNext) btnMediaNext.style.display = 'none';
+          if (mediaLabel) mediaLabel.textContent = label;
+          if (btnMediaPause) btnMediaPause.textContent = 'Pause';
+          window.isMusicPlaying = true;
+          return label;
+        }
+      }
+    } catch (e) {}
+  }
+  return null;
 }
-}
-} catch (e) {}
-}
-return null;
-}
+
 async function searchAndPlayRadio(stationQuery) {
-const radioHosts = [
-['de1', 'api', 'radio-browser', 'info'],
-['nl1', 'api', 'radio-browser', 'info'],
-['at1', 'api', 'radio-browser', 'info']
-];
-for (let i = 0; i < radioHosts.length; i++) {
-try {
-const url = buildApiUrl(radioHosts[i], 'json/stations/search', {
-name: stationQuery,
-limit: 5,
-order: 'votes',
-reverse: 'true',
-hidebroken: 'true'
-});
-const list = await getJsonXHR(url);
-if (Array.isArray(list)) {
-for (let j = 0; j < list.length; j++) {
-const st = list[j];
-const stream = st.url_resolved || st.url;
-if (stream && stream.startsWith('https://')) {
-stopAllMedia();
-userPausedMedia = false;
-audioPlayer.src = stream;
-audioPlayer.volume = (isDucked || isSpeaking) ? 0.10 : 1.0;
-await audioPlayer.play();
-activeMediaType = 'audio';
-mediaBar.classList.add('show');
-btnMediaNext.style.display = 'none';
-mediaLabel.textContent = 'Radio : ' + st.name;
-btnMediaPause.textContent = 'Pause';
-isMusicPlaying = true;
-return st.name;
+  const radioHosts = [
+    ['de1', 'api', 'radio-browser', 'info'],
+    ['nl1', 'api', 'radio-browser', 'info'],
+    ['at1', 'api', 'radio-browser', 'info']
+  ];
+  for (let i = 0; i < radioHosts.length; i++) {
+    try {
+      const url = buildApiUrl(radioHosts.at(i), 'json/stations/search', {
+        name: stationQuery,
+        limit: 5,
+        order: 'votes',
+        reverse: 'true',
+        hidebroken: 'true'
+      });
+      const list = await getJsonXHR(url);
+      if (Array.isArray(list)) {
+        for (let j = 0; j < list.length; j++) {
+          const st = list.at(j);
+          const stream = st.url_resolved || st.url;
+          if (stream && (stream.startsWith('https://') || stream.startsWith('http://')) && audioPlayer) {
+            stopAllMedia();
+            window.userPausedMedia = false;
+            audioPlayer.src = '/api/audio-proxy?url=' + encodeURIComponent(stream);
+            audioPlayer.volume = (window.isDucked || window.isSpeaking) ? 0.10 : 1.0;
+            await audioPlayer.play();
+            window.activeMediaType = 'audio';
+            if (mediaBar) mediaBar.classList.add('show');
+            if (btnMediaNext) btnMediaNext.style.display = 'none';
+            if (mediaLabel) mediaLabel.textContent = 'Radio : ' + st.name;
+            if (btnMediaPause) btnMediaPause.textContent = 'Pause';
+            window.isMusicPlaying = true;
+            return st.name;
+          }
+        }
+      }
+    } catch (e) {}
+  }
+  return null;
 }
-}
-}
-} catch (e) {}
-}
-return null;
-}
+
 async function handleMusicCommand(rawQuery) {
 const trimmed = rawQuery.trim();
 const plain = normalizePlain(trimmed);
 const directId = extractYouTubeId(trimmed);
 if (directId) {
-triggerAnimation('happyJump', 2.4);
-playYouTubeQueue([directId], 'Video YouTube');
+if (typeof triggerAnimation === 'function') triggerAnimation('happyJump', 2.4);
+playYouTubeQueue(new Array(directId), 'Video YouTube');
 speakFrench("Je lance votre video YouTube dans la page.");
 return;
 }
@@ -720,11 +741,11 @@ if (plain.includes('radio')) {
 const stationName = removeStopWords(trimmed, [
 'miku', 'mets', 'lance', 'ecoute', 'ecouter', 'joue', 'la', 'radio', 'fm', 'webradio'
 ]) || 'FIP';
-triggerAnimation('think', 2.2);
-statusEl.textContent = 'Recherche radio : ' + stationName + '...';
+if (typeof triggerAnimation === 'function') triggerAnimation('think', 2.2);
+if (statusEl) statusEl.textContent = 'Recherche radio : ' + stationName + '...';
 const playedRadio = await searchAndPlayRadio(stationName);
 if (playedRadio) {
-triggerAnimation('happyJump', 2.4);
+if (typeof triggerAnimation === 'function') triggerAnimation('happyJump', 2.4);
 speakFrench("Je mets la radio " + playedRadio + ".");
 return;
 }
@@ -734,30 +755,30 @@ const songQuery = removeStopWords(trimmed, [
 'miku', 'joue', 'mets', 'lance', 'ecoute', 'ecouter', 'lire', 'lis', 'ouvre',
 'sur', 'youtube', 'la', 'musique', 'une', 'chanson', 'de', 'du'
 ]) || 'Hatsune Miku';
-triggerAnimation('think', 2.2);
-statusEl.textContent = 'Recherche : ' + songQuery + '...';
+if (typeof triggerAnimation === 'function') triggerAnimation('think', 2.2);
+if (statusEl) statusEl.textContent = 'Recherche : ' + songQuery + '...';
 if (!forceYoutube) {
 const playedLabel = await searchAndPlayAudius(songQuery);
 if (playedLabel) {
-triggerAnimation('happyJump', 2.5);
+if (typeof triggerAnimation === 'function') triggerAnimation('happyJump', 2.5);
 speakFrench("Je lance " + playedLabel + ".");
 return;
 }
 }
 const ytIds = await searchYouTubeEmbeddableIds(songQuery);
 if (ytIds.length > 0) {
-triggerAnimation('happyJump', 2.5);
+if (typeof triggerAnimation === 'function') triggerAnimation('happyJump', 2.5);
 playYouTubeQueue(ytIds, 'YouTube : ' + songQuery);
 speakFrench("Je lance " + songQuery + " sur YouTube.");
 return;
 }
 const fallbackAudius = await searchAndPlayAudius(songQuery);
 if (fallbackAudius) {
-triggerAnimation('happyJump', 2.5);
+if (typeof triggerAnimation === 'function') triggerAnimation('happyJump', 2.5);
 speakFrench("Je lance " + fallbackAudius + ".");
 return;
 }
-triggerAnimation('surprised', 2.0);
+if (typeof triggerAnimation === 'function') triggerAnimation('surprised', 2.0);
 speakFrench("Desolee, je n'ai trouve aucune video lisible pour " + songQuery + ".");
 }
 // =========================================================
@@ -809,11 +830,11 @@ limit: 1
 });
 const d1 = await getJsonXHR(u1);
 if (d1 && d1.features && d1.features.length) {
-const f = d1.features[0];
+const f = d1.features.at(0);
 return {
 name: f.properties.city || f.properties.name,
-lat: f.geometry.coordinates[1],
-lon: f.geometry.coordinates[0]
+lat: f.geometry.coordinates.at(1),
+lon: f.geometry.coordinates.at(0)
 };
 }
 } catch (e) {}
@@ -826,10 +847,11 @@ format: 'json'
 });
 const d2 = await getJsonXHR(u2);
 if (d2 && d2.results && d2.results.length) {
+const r0 = d2.results.at(0);
 return {
-name: d2.results[0].name,
-lat: d2.results[0].latitude,
-lon: d2.results[0].longitude
+name: r0.name,
+lat: r0.latitude,
+lon: r0.longitude
 };
 }
 } catch (e) {}
@@ -840,27 +862,27 @@ limit: 1
 });
 const d3 = await getJsonXHR(u3);
 if (d3 && d3.features && d3.features.length) {
-const f = d3.features[0];
+const f = d3.features.at(0);
 return {
 name: f.properties.name || city,
-lat: f.geometry.coordinates[1],
-lon: f.geometry.coordinates[0]
+lat: f.geometry.coordinates.at(1),
+lon: f.geometry.coordinates.at(0)
 };
 }
 } catch (e) {}
 return null;
 }
 async function handleWeather(rawQuery) {
-triggerAnimation('think', 2.2);
+if (typeof triggerAnimation === 'function') triggerAnimation('think', 2.2);
 const plain = normalizePlain(rawQuery);
 const isAfterTomorrow = plain.includes('apres demain') || plain.includes('apres-demain');
 const isTomorrow = !isAfterTomorrow && plain.includes('demain');
 const dayOffset = isAfterTomorrow ? 2 : (isTomorrow ? 1 : 0);
 const city = extractCityName(rawQuery);
-statusEl.textContent = 'Recherche meteo' + (dayOffset === 1 ? ' de demain' : (dayOffset === 2 ? " d'apres-demain" : '')) + ' pour ' + city + '...';
+if (statusEl) statusEl.textContent = 'Recherche meteo' + (dayOffset === 1 ? ' de demain' : (dayOffset === 2 ? " d'apres-demain" : '')) + ' pour ' + city + '...';
 const place = await findCoords(city);
 if (!place) {
-triggerAnimation('surprised', 2.0);
+if (typeof triggerAnimation === 'function') triggerAnimation('surprised', 2.0);
 speakFrench("Je n'ai pas trouve la ville " + city + ".");
 return;
 }
@@ -877,11 +899,11 @@ forecast_days: 3
 });
 const fData = await getJsonXHR(fUrl);
 if (fData && fData.daily && Array.isArray(fData.daily.temperature_2m_max) && fData.daily.temperature_2m_max.length > dayOffset) {
-const tMin = Math.round(fData.daily.temperature_2m_min[dayOffset]);
-const tMax = Math.round(fData.daily.temperature_2m_max[dayOffset]);
-const ciel = weatherCodeToText(fData.daily.weather_code[dayOffset]);
+const tMin = Math.round(fData.daily.temperature_2m_min.at(dayOffset));
+const tMax = Math.round(fData.daily.temperature_2m_max.at(dayOffset));
+const ciel = weatherCodeToText(fData.daily.weather_code.at(dayOffset));
 const labelJour = dayOffset === 1 ? 'Demain' : 'Apres-demain';
-triggerAnimation('nod', 2.2);
+if (typeof triggerAnimation === 'function') triggerAnimation('nod', 2.2);
 speakFrench(labelJour + ' a ' + place.name + ', il est prevu ' + ciel + ' avec des temperatures allant de ' + tMin + ' a ' + tMax + ' degres.');
 return;
 }
@@ -895,7 +917,7 @@ const wData = await getJsonXHR(wUrl);
 if (wData && wData.current && typeof wData.current.temperature_2m === 'number') {
 const temp = Math.round(wData.current.temperature_2m);
 const ciel = weatherCodeToText(wData.current.weather_code);
-triggerAnimation('nod', 2.2);
+if (typeof triggerAnimation === 'function') triggerAnimation('nod', 2.2);
 speakFrench('A ' + place.name + ', il fait actuellement ' + temp + ' degres avec ' + ciel + '.');
 return;
 }
@@ -962,13 +984,13 @@ document.head.appendChild(script);
 });
 }
 async function handleWikipedia(rawQuery) {
-triggerAnimation('think', 2.4);
+if (typeof triggerAnimation === 'function') triggerAnimation('think', 2.4);
 const topic = extractWikiTopic(rawQuery);
 if (!topic) {
 speakFrench("Sur quel sujet souhaitez-vous que je fasse une recherche ?");
 return;
 }
-statusEl.textContent = 'Recherche Wikipedia : ' + topic + '...';
+if (statusEl) statusEl.textContent = 'Recherche Wikipedia : ' + topic + '...';
 try {
 const searchData = await wikiJsonp({
 action: 'query',
@@ -978,13 +1000,13 @@ srlimit: 1
 });
 const hits = (searchData && searchData.query && Array.isArray(searchData.query.search))
 ? searchData.query.search
-: [];
+: new Array();
 if (!hits.length) {
-triggerAnimation('surprised', 2.0);
+if (typeof triggerAnimation === 'function') triggerAnimation('surprised', 2.0);
 speakFrench("Je n'ai trouve aucun article sur Wikipedia concernant " + topic + ".");
 return;
 }
-const bestTitle = hits[0].title;
+const bestTitle = hits.at(0).title;
 const extractData = await wikiJsonp({
 action: 'query',
 prop: 'extracts',
@@ -1008,10 +1030,238 @@ if (!summary || summary.toLowerCase().includes('peut faire reference a')) {
 speakFrench("J'ai trouve plusieurs sujets pour " + bestTitle + ". Pouvez-vous preciser votre demande ?");
 return;
 }
-triggerAnimation('nod', 2.4);
+if (typeof triggerAnimation === 'function') triggerAnimation('nod', 2.4);
 speakFrench(summary);
 } catch (err) {
 const msg = err && err.message ? err.message : 'erreur';
 speakFrench('Erreur Wikipedia : ' + msg);
 }
+}
+// =========================================================
+// 6. CONTROLE DES LAMPES PHILIPS HUE (COULEURS, PIECES, INTENSITE)
+// =========================================================
+function parseHueColor(plainText) {
+if (plainText.includes('miku') || plainText.includes('cyan') || plainText.includes('turquoise')) {
+return { hue: 31500, sat: 254, label: 'bleu turquoise Miku' };
+}
+if (plainText.includes('rouge')) return { hue: 0, sat: 254, label: 'rouge' };
+if (plainText.includes('orange')) return { hue: 5500, sat: 254, label: 'orange' };
+if (plainText.includes('jaune')) return { hue: 11000, sat: 254, label: 'jaune' };
+if (plainText.includes('vert') || plainText.includes('verte')) return { hue: 25500, sat: 254, label: 'vert' };
+if (plainText.includes('bleu') || plainText.includes('bleue')) return { hue: 46920, sat: 254, label: 'bleu' };
+if (plainText.includes('violet') || plainText.includes('violette') || plainText.includes('mauve')) {
+return { hue: 50000, sat: 254, label: 'violet' };
+}
+if (plainText.includes('rose') || plainText.includes('magenta')) return { hue: 56100, sat: 254, label: 'rose' };
+if (plainText.includes('blanc chaud') || plainText.includes('chaude') || plainText.includes('tamise') || plainText.includes('lecture')) {
+return { ct: 420, label: 'blanc chaud' };
+}
+if (plainText.includes('blanc froid') || plainText.includes('froide') || plainText.includes('jour')) {
+return { ct: 180, label: 'blanc froid' };
+}
+if (plainText.includes('blanc') || plainText.includes('blanche') || plainText.includes('normale')) {
+return { ct: 300, label: 'blanc neutre' };
+}
+return null;
+}
+function extractHueTarget(rawQuery) {
+const stopWords = [
+'miku', 'allume', 'allumer', 'eteins', 'eteint', 'eteindre', 'eteignez', 'ferme', 'coupe', 'mets', 'mettre',
+'passe', 'change', 'regle', 'baisse', 'diminue', 'augmente', 'monte',
+'la', 'le', 'les', 'l', 'de', 'du', 'des', 'dans', 'en', 'a', 'au', 'aux',
+'lumiere', 'lumieres', 'lampe', 'lampes', 'eclairage', 'couleur', 'ambiance',
+'luminosite', 'intensite', 'pourcent', 'rouge', 'orange', 'jaune', 'vert', 'verte',
+'bleu', 'bleue', 'cyan', 'turquoise', 'violet', 'violette', 'mauve', 'rose',
+'magenta', 'blanc', 'blanche', 'chaud', 'chaude', 'froid', 'froide', 'tamise',
+'lecture', 'jour', 'normale', 'maximum', 'max', 'minimum', 'min'
+];
+const words = normalizePlain(rawQuery).split(' ');
+const kept = new Array();
+for (let i = 0; i < words.length; i++) {
+const w = words.at(i).trim();
+if (!w) continue;
+if (!isNaN(Number(w))) continue;
+if (stopWords.indexOf(w) === -1) kept.push(w);
+}
+return kept.join(' ').trim() || 'all';
+}
+async function handleHueCommand(rawQuery) {
+if (typeof triggerAnimation === 'function') triggerAnimation('think', 1.8);
+const plain = normalizePlain(rawQuery);
+const payload = {};
+const speechParts = new Array();
+const isTurnOff = (
+  plain.includes('etein') ||
+  plain.includes('coupe') ||
+  plain.includes('ferme') ||
+  plain.includes('off')
+);
+
+if (isTurnOff) {
+  payload.on = false;
+} else {
+  payload.on = true;
+  const colorInfo = parseHueColor(plain);
+  if (colorInfo) {
+    if (typeof colorInfo.hue === 'number') {
+      payload.hue = colorInfo.hue;
+      payload.sat = colorInfo.sat;
+    }
+    if (typeof colorInfo.ct === 'number') {
+      payload.ct = colorInfo.ct;
+    }
+    speechParts.push('en ' + colorInfo.label);
+  }
+}
+let pct = null;
+const pctMatch = plain.match(/(\d{1,3})\s*(?:%|pourcent|pour cent)?/);
+if (pctMatch) {
+const num = parseInt(pctMatch[1], 10);
+if (num >= 0 && num <= 100) pct = num;
+} else if (plain.includes('maximum') || plain.includes('a fond') || plain.includes('max')) {
+pct = 100;
+} else if (plain.includes('minimum') || plain.includes('min') || plain.includes('tamise')) {
+pct = 20;
+} else if (plain.includes('moitie') || plain.includes('demi')) {
+pct = 50;
+}
+if (pct !== null) {
+if (pct === 0) {
+payload.on = false;
+} else {
+payload.on = true;
+payload.bri = Math.max(1, Math.round((pct / 100) * 254));
+speechParts.push('a ' + pct + ' pour cent');
+}
+}
+payload.target = extractHueTarget(rawQuery);
+try {
+const res = await fetch('/api/hue', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify(payload)
+});
+const data = await res.json();
+if (!res.ok || !data.ok) {
+if (typeof triggerAnimation === 'function') triggerAnimation('surprised', 2.0);
+speakFrench("Erreur Philips Hue : " + (data.error || "pont inaccessible"));
+return;
+}
+const cible = data.target || 'les lumieres';
+if (typeof triggerAnimation === 'function') triggerAnimation('nod', 2.0);
+if (payload.on === false) {
+speakFrench("J'eteins " + cible + ".");
+} else if (speechParts.length > 0) {
+speakFrench("Je regle " + cible + " " + speechParts.join(' ') + ".");
+} else {
+speakFrench("J'allume " + cible + ".");
+}
+} catch (err) {
+speakFrench("Impossible de joindre le pont Philips Hue.");
+}
+}
+// =========================================================
+// 7. CONTROLE DES LOGICIELS PC (LISTE BLANCHE AUTOMATIQUE)
+// =========================================================
+window.whitelistedApps = new Array();
+
+async function loadWhitelistedApps() {
+  try {
+    const res = await fetch('/api/apps', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && Array.isArray(data.apps)) {
+      window.whitelistedApps = data.apps;
+    }
+  } catch (e) {}
+}
+
+loadWhitelistedApps();
+
+function matchWhitelistedApp(plainText) {
+  if (!Array.isArray(window.whitelistedApps) || !window.whitelistedApps.length) return null;
+  for (let i = 0; i < window.whitelistedApps.length; i++) {
+    const app = window.whitelistedApps.at(i);
+    if (app && app.key && plainText.includes(app.key)) {
+      return app;
+    }
+  }
+  return null;
+}
+
+async function handleAppCommand(action, appKey) {
+  if (typeof triggerAnimation === 'function') triggerAnimation('think', 1.8);
+  try {
+    const res = await fetch('/api/app', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: action, app: appKey })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      if (typeof triggerAnimation === 'function') triggerAnimation('surprised', 2.0);
+      speakFrench(data.error || "Impossible de piloter ce logiciel.");
+      return;
+    }
+    if (typeof triggerAnimation === 'function') triggerAnimation('nod', 2.0);
+    if (action === 'close') {
+      speakFrench("Je ferme " + data.name + ".");
+    } else {
+      speakFrench("J'ouvre " + data.name + ".");
+    }
+  } catch (err) {
+    speakFrench("Erreur de communication avec le serveur PC.");
+  }
+}
+// =========================================================
+// 8. CONTROLE TV SAMSUNG & PLAYSTATION 5
+// =========================================================
+async function handleMediaDeviceCommand(rawQuery) {
+  if (typeof triggerAnimation === 'function') triggerAnimation('think', 1.8);
+  const plain = normalizePlain(rawQuery);
+
+  const isPs5 = (
+    plain.includes('ps5') || plain.includes('ps 5') ||
+    plain.includes('playstation') || plain.includes('play station') ||
+    plain.includes('console') || plain.includes('la play')
+  );
+  const device = isPs5 ? 'ps5' : 'tv';
+
+    const isOff = (
+    plain.includes('etein') || plain.includes('coupe') ||
+    plain.includes('veille') || plain.includes('arrete') ||
+    plain.includes('ferme') || plain.includes('off')
+  );
+
+  let action = isOff ? 'off' : 'on';
+  if (device === 'tv') {
+    if (plain.includes('monte le son') || plain.includes('augmente le son') || plain.includes('monte le volume')) {
+      action = 'vol_up';
+    } else if (plain.includes('baisse le son') || plain.includes('diminue le son') || plain.includes('baisse le volume')) {
+      action = 'vol_down';
+    } else if (plain.includes('coupe le son') || plain.includes('mute') || plain.includes('muet')) {
+      action = 'mute';
+    }
+  }
+
+  try {
+    const res = await fetch('/api/media_device', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device: device, action: action })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      if (typeof triggerAnimation === 'function') triggerAnimation('surprised', 2.0);
+    const cleanErr = (data.error && !data.error.includes(device.toUpperCase()) && !/[0-9A-F]{8,}/i.test(data.error))
+  ? data.error
+  : "Impossible de piloter l'appareil pour le moment.";
+speakFrench(cleanErr);
+      return;
+    }
+    if (typeof triggerAnimation === 'function') triggerAnimation('nod', 2.0);
+    speakFrench(data.message || "C'est fait !");
+  } catch (err) {
+    speakFrench("Erreur de communication avec le serveur PC.");
+  }
 }
