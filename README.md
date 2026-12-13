@@ -1,6 +1,8 @@
+Miku-box v0.1.0-Alpha
+
 Compagnon vocal sur mobile basé sur le personnage Hatsune Miku
 
-Prévu pour fonctionner sur mobile android dans une holobox DIY (Non testé sur IOS, fichiers pour fabriquer la holobox en impression 3D dispo prochainement)
+Prévu pour fonctionner sur mobile android dans une holobox DIY (Non testé sur IOS, fichiers pour fabriquer la holobox en impression 3D dispo prochainement), fonctionne aussi sur PC
 UNIQUEMENT EN FRANCAIS pour le moment
 
 Installation ==> https://github.com/sephirothff25/gatebox-alpha/wiki/Installation
