@@ -29,7 +29,7 @@ La miku-box est prévue pour fonctionner dans une box holographique, l'image est
   transform-origin: center;
 
 }
-+
+
 ...
 
 
