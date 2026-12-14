@@ -23,11 +23,11 @@ La miku-box est prévue pour fonctionner dans une box holographique, l'image est
 #stage {
 +
   position: fixed; inset: 0;
-  +
++
   transform: scaleY(-1); /* Modifier cette ligne selon vos besoin */
-  +
++
   transform-origin: center;
-  +
++
 }
 +
 ...
